@@ -7,6 +7,28 @@ The current version is in the [`VERSION`](VERSION) file; releases are tagged `vX
 
 ## [Unreleased]
 
+### Documentation
+- README and ARCHITECTURE describe PPP (PPPoE) users: their attributes and the rule that keeps them apart from vouchers.
+
+## [1.4.0] - 2026-11-26
+
+### Added
+- PPP (PPPoE) users next to hotspot vouchers. `/sync/vouchers` accepts the optional fields `framed_protocol` (`PPP`
+  only), `mikrotik_group` (the MikroTik PPP profile name, sent back as `Mikrotik-Group`) and `framed_ip` (a static IPv4
+  address, sent back as `Framed-IP-Address`); a PPP user needs no `mikrotik_rate_limit` (its speed comes from the PPP
+  profile on the router). A PPP user gets the check item `Framed-Protocol == PPP`; an overwrite also replaces these.
+- Hotspot vouchers and PPP users are kept apart: a new rule at the top of `authorize` in `sites-enabled/default`
+  rejects a PPP login (`Framed-Protocol = PPP`) of a user that is not a PPP user, and a PPP user never matches a hotspot
+  login (no `Framed-Protocol` in the request). Hotspot requests carry no `Framed-Protocol`, so hotspot logins work exactly
+  as before. `post-update.sh` installs the new `sites-enabled/default`.
+
+### Fixed
+- The installer no longer stops at once when it runs without a terminal (over an SSH command, as the panel's managed
+  set-up does, or from cron): `clear` failed with "TERM environment variable not set" and `set -e` ended the
+  installation with exit 1 before anything was installed.
+- Unattended re-runs no longer wait for an answer when `config.ini` exists: it is kept, the question is asked only on a terminal.
+- `apt-get` waits up to 5 minutes for the package lock (a new server runs its own updates right after boot) instead of failing.
+
 ## [1.3.1] - 2026-11-14
 
 ### Fixed
@@ -181,7 +203,8 @@ The current version is in the [`VERSION`](VERSION) file; releases are tagged `vX
 - API rate limiting and throttling
 - WebSocket support for real-time updates
 
-[Unreleased]: https://github.com/ahmadfoysal/radtik-radius/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/ahmadfoysal/radtik-radius/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/ahmadfoysal/radtik-radius/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/ahmadfoysal/radtik-radius/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/ahmadfoysal/radtik-radius/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/ahmadfoysal/radtik-radius/compare/v1.1.1...v1.2.0

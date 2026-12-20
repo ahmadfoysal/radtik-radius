@@ -26,7 +26,8 @@ if [[ $EUID -ne 0 ]]; then
    exit 1
 fi
 
-clear
+# no terminal (SSH command, cron, a pipe): `clear` fails and `set -e` would stop the installation
+clear 2>/dev/null || true
 echo -e "${GREEN}"
 cat << "EOF"
 ╔═══════════════════════════════════════════════════════════╗
@@ -46,8 +47,8 @@ echo ""
 echo -e "${YELLOW}Checking dependencies...${NC}"
 if ! command -v git &> /dev/null; then
     echo -e "${GREEN}✓${NC} Installing git..."
-    apt-get update -qq
-    apt-get install -y git
+    apt-get -o DPkg::Lock::Timeout=300 update -qq
+    apt-get install -y -o DPkg::Lock::Timeout=300 git
 else
     echo -e "${GREEN}✓${NC} Git is already installed"
 fi

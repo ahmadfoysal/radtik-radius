@@ -63,7 +63,8 @@ print_error() {
 # Welcome
 ###############################################################################
 
-clear
+# no terminal (SSH command, cron, a pipe): `clear` fails and `set -e` would stop the installation
+clear 2>/dev/null || true
 echo -e "${GREEN}"
 cat << "EOF"
 ╔═══════════════════════════════════════════════════════════╗
@@ -125,8 +126,8 @@ print_header "PHASE 1: Installing FreeRADIUS Core"
 # Step 1: Install required packages
 ###############################################################################
 echo -e "${YELLOW}[1/10] Installing required packages...${NC}"
-apt-get update -qq
-apt-get install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" freeradius freeradius-utils sqlite3 python3 python3-pip curl
+apt-get -o DPkg::Lock::Timeout=300 update -qq
+apt-get install -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" freeradius freeradius-utils sqlite3 python3 python3-pip curl
 print_info "Packages installed"
 echo ""
 
@@ -345,8 +346,12 @@ fi
 
 if [ -f "config.ini" ]; then
     print_warning "config.ini already exists"
-    read -p "Do you want to replace it? (y/N): " -n 1 -r
-    echo
+    REPLY=n
+    # ask only on a terminal: unattended (curl | bash, SSH) the existing config.ini is kept
+    if [ -t 0 ]; then
+        read -p "Do you want to replace it? (y/N): " -n 1 -r
+        echo
+    fi
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         cp config.ini.example config.ini
     fi

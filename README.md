@@ -6,7 +6,7 @@
 
 The RADIUS side of **RADTik**, a WiFi voucher platform for hotspot operators. It installs and runs
 [FreeRADIUS](https://freeradius.org/) with a SQLite backend plus a small HTTPS API that the RADTik panel uses to
-create, remove and check voucher users. MikroTik routers authenticate hotspot users against it.
+create, remove and check voucher users. MikroTik routers authenticate hotspot users (and, optionally, PPPoE users) against it.
 
 > This repository is published automatically from the main RADTik project. Please report problems as issues here;
 > changes are made upstream, so pull requests cannot be merged directly.
@@ -14,6 +14,8 @@ create, remove and check voucher users. MikroTik routers authenticate hotspot us
 ## What you get
 
 - FreeRADIUS 3 configured for hotspot vouchers (`Cleartext-Password`, `NAS-Identifier` binding, MAC binding, rate limits).
+- Optional PPPoE users (1.4.0): `Framed-Protocol == PPP`, the MikroTik PPP profile (`Mikrotik-Group`) and a static
+  address (`Framed-IP-Address`), kept apart from vouchers so neither logs in on the other's service.
 - An HTTPS API (gunicorn + Flask) for the panel: batch sync, batch delete, enable/disable, MAC reset, username list, statistics.
 - **Expiry enforced by RADIUS itself**: after a voucher's expiry FreeRADIUS rejects it even if the panel is offline, and
   sessions get a `Session-Timeout` so the router disconnects the user on time.

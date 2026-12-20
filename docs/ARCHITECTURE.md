@@ -33,6 +33,22 @@ The panel owns the data. This server holds a copy that FreeRADIUS can read, and 
 | `radcheck` | `Expiration := Nov 12 2026 16:00:00` | expiry, **in this server's local time** |
 | `radreply` | `Mikrotik-Rate-Limit := 5M/5M` | speed limit |
 
+## What a PPP user looks like (1.4.0)
+
+PPP (PPPoE) users live in the same tables, kept apart from vouchers:
+
+| Table | Attribute | Meaning |
+|---|---|---|
+| `radcheck` | `Cleartext-Password`, `NAS-Identifier`, `Expiration`, `Calling-Station-Id`, `Auth-Type` | as for a voucher |
+| `radcheck` | `Framed-Protocol == PPP` | marks a PPP user: a hotspot login (no `Framed-Protocol`) never matches it |
+| `radreply` | `Mikrotik-Group := <profile>` | the MikroTik PPP profile (speed, pool), optional |
+| `radreply` | `Framed-IP-Address := <IPv4>` | a static address, optional |
+
+A PPP user has no `Mikrotik-Rate-Limit`: its speed comes from the PPP profile on the router. A rule at the top of
+`authorize` in `sites-enabled/default` rejects a PPP login (`Framed-Protocol = PPP`) of a user without the
+`Framed-Protocol` row, so a hotspot voucher never logs in over PPPoE. Hotspot logins carry no `Framed-Protocol`, so the
+rule never runs for them.
+
 ## Flows
 
 **Creating vouchers.** The panel stores them (status *inactive*) and sends them in batches to `POST /sync/vouchers`.

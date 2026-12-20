@@ -82,6 +82,24 @@ def radius_expiration_value(iso_utc: str) -> str:
     return f"{_MONTHS[local.month - 1]} {local.day:02d} {local.year} {local:%H:%M:%S}"
 
 
+def valid_group_name(name) -> bool:
+    """A MikroTik PPP profile name: printable, no quotes or control characters, max 64."""
+    if not isinstance(name, str) or not 0 < len(name) <= 64:
+        return False
+    return all(32 <= ord(c) < 127 and c not in '"\'\\' for c in name)
+
+
+def valid_ipv4(value) -> bool:
+    """A plain dotted IPv4 address (no mask, no host name)."""
+    import ipaddress
+    if not isinstance(value, str):
+        return False
+    try:
+        return isinstance(ipaddress.ip_address(value), ipaddress.IPv4Address) and value.count('.') == 3
+    except ValueError:
+        return False
+
+
 
 def get_db_connection():
     """Get SQLite database connection"""
@@ -213,7 +231,10 @@ def sync_vouchers():
         for voucher in vouchers:
             try:
                 # Validate required fields
-                required_fields = ['username', 'password', 'mikrotik_rate_limit', 'nas_identifier']
+                # mikrotik_rate_limit is required for vouchers; a PPP secret (framed_protocol PPP)
+                # takes its speed from the MikroTik PPP profile, so it may leave it out.
+                is_ppp = voucher.get('framed_protocol') == 'PPP'
+                required_fields = ['username', 'password', 'nas_identifier'] + ([] if is_ppp else ['mikrotik_rate_limit'])
                 missing_fields = [field for field in required_fields if field not in voucher]
                 
                 if missing_fields:
@@ -221,24 +242,40 @@ def sync_vouchers():
                 
                 username = voucher['username']
                 password = voucher['password']
-                rate_limit = voucher['mikrotik_rate_limit']
+                rate_limit = voucher.get('mikrotik_rate_limit') or None
                 nas_identifier = voucher['nas_identifier']
                 mac_address = voucher.get('mac_address')   # optional: MAC binding to restore
                 disabled = bool(voucher.get('disabled'))   # optional: voucher is disabled
                 expiration = voucher.get('expiration')     # optional: UTC moment RADIUS must reject after
                 expiration_value = radius_expiration_value(expiration) if expiration else None  # ValueError if malformed
+                # PPP secrets (radtik-radius 1.4.0): only allowed with framed_protocol PPP.
+                framed_protocol = voucher.get('framed_protocol')
+                if framed_protocol not in (None, '', 'PPP'):
+                    raise ValueError("framed_protocol must be PPP")
+                mikrotik_group = voucher.get('mikrotik_group') or None   # MikroTik PPP profile name
+                framed_ip = voucher.get('framed_ip') or None             # static IPv4 address
+                if (mikrotik_group or framed_ip) and not is_ppp:
+                    raise ValueError("mikrotik_group and framed_ip are only for PPP users")
+                if mikrotik_group is not None and not valid_group_name(mikrotik_group):
+                    raise ValueError("Invalid mikrotik_group")
+                if framed_ip is not None and not valid_ipv4(framed_ip):
+                    raise ValueError("Invalid framed_ip")
 
                 if overwrite:
                     # Replace everything RADTik manages for this user, then write it again below.
                     # A MAC binding that RADIUS has but the database does not know yet (first login
                     # not reported yet) is kept; the database value replaces it only when it has one.
-                    managed = ['Cleartext-Password', 'NAS-Identifier', 'Expiration'] + (['Calling-Station-Id'] if mac_address else [])
+                    managed = ['Cleartext-Password', 'NAS-Identifier', 'Expiration', 'Framed-Protocol'] + (['Calling-Station-Id'] if mac_address else [])
                     cursor.execute(
                         "DELETE FROM radcheck WHERE username = ? AND (attribute IN (%s) "
                         "OR (attribute = 'Auth-Type' AND value = 'Reject'))" % ','.join('?' * len(managed)),
                         (username, *managed)
                     )
-                    cursor.execute("DELETE FROM radreply WHERE username = ? AND attribute = 'Mikrotik-Rate-Limit'", (username,))
+                    cursor.execute(
+                        "DELETE FROM radreply WHERE username = ? AND attribute IN "
+                        "('Mikrotik-Rate-Limit', 'Mikrotik-Group', 'Framed-IP-Address')",
+                        (username,)
+                    )
                 
                 # Check if voucher already exists
                 cursor.execute(
@@ -295,12 +332,31 @@ def sync_vouchers():
                         (username, 'Expiration', ':=', expiration_value)
                     )
 
-                # Insert into radreply table (1 row per voucher)
-                # MikroTik rate limit
-                cursor.execute(
-                    "INSERT INTO radreply (username, attribute, op, value) VALUES (?, ?, ?, ?)",
-                    (username, 'Mikrotik-Rate-Limit', ':=', rate_limit)
-                )
+                if is_ppp:
+                    # Marks the user as a PPP secret: the authorize rule in sites-enabled/default
+                    # rejects a PPP login of a user without it (a hotspot voucher), and this check
+                    # item rejects a hotspot login of a PPP secret (no Framed-Protocol in it).
+                    cursor.execute(
+                        "INSERT INTO radcheck (username, attribute, op, value) VALUES (?, ?, ?, ?)",
+                        (username, 'Framed-Protocol', '==', 'PPP')
+                    )
+
+                # radreply: the voucher's rate limit; a PPP secret's profile / static address
+                if rate_limit:
+                    cursor.execute(
+                        "INSERT INTO radreply (username, attribute, op, value) VALUES (?, ?, ?, ?)",
+                        (username, 'Mikrotik-Rate-Limit', ':=', rate_limit)
+                    )
+                if mikrotik_group:
+                    cursor.execute(
+                        "INSERT INTO radreply (username, attribute, op, value) VALUES (?, ?, ?, ?)",
+                        (username, 'Mikrotik-Group', ':=', mikrotik_group)
+                    )
+                if framed_ip:
+                    cursor.execute(
+                        "INSERT INTO radreply (username, attribute, op, value) VALUES (?, ?, ?, ?)",
+                        (username, 'Framed-IP-Address', ':=', framed_ip)
+                    )
                 
                 synced += 1
                 logger.debug(f"Successfully synced voucher: {username}")

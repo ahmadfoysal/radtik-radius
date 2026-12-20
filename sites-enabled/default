@@ -293,6 +293,19 @@ authorize {
 	filter_username
 
 	#
+	#  RADTik (radtik-radius 1.4.0): hotspot vouchers and PPP secrets are kept apart.
+	#  A PPP secret carries the check item "Framed-Protocol == PPP" in radcheck, so a
+	#  hotspot login (no Framed-Protocol in the request) never matches it. A PPP login
+	#  (Framed-Protocol = PPP) of a user WITHOUT that row is a hotspot voucher and is
+	#  rejected here. Hotspot requests carry no Framed-Protocol: this never runs for them.
+	#
+	if (&Framed-Protocol == PPP) {
+		if ("%{sql:SELECT COUNT(*) FROM radcheck WHERE username = '%{User-Name}' AND attribute = 'Framed-Protocol' AND value = 'PPP'}" == 0) {
+			reject
+		}
+	}
+
+	#
 	#  Some broken equipment sends passwords with embedded zeros.
 	#  i.e. the debug output will show
 	#

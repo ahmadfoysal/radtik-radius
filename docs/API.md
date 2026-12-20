@@ -52,6 +52,18 @@ lists them as `"username: reason"`.
   is stored but not sent is kept). This is what *Resync from database* uses.
 - A malformed `expiration` fails only that voucher.
 
+### PPP users (1.4.0)
+
+A PPP (PPPoE) user is sent through the same endpoint with `"framed_protocol": "PPP"`. It needs no `mikrotik_rate_limit`
+(the speed comes from the PPP profile on the router) and may carry:
+
+- `mikrotik_group`: the MikroTik PPP profile name, answered as `Mikrotik-Group` (letters, digits and signs, no quotes, max 64);
+- `framed_ip`: a static IPv4 address, answered as `Framed-IP-Address`.
+
+These two are refused for a user without `framed_protocol`. A PPP user gets the check item `Framed-Protocol == PPP`, so it
+never logs in on the hotspot, and the `authorize` rule in `sites-enabled/default` rejects a PPP login of any user without
+it (a hotspot voucher). With `overwrite: true` the PPP values are replaced as well.
+
 ## `GET /vouchers/usernames?after=<username>&limit=5000`
 
 Keyset paging, `limit` at most 5000. Answer: `{"success": true, "usernames": ["A", "B"], "next": "B"}`; `next` is `null` on the last page.
